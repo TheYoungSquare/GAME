@@ -43,8 +43,8 @@ label.ck input{width:20px;height:20px}
   <button id="bHost">建立房間</button>
   <button class="g" id="bJoin">掃房主 QR 加入</button>
   <button class="g" id="bPrac">單人練習（測試判定）</button>
-  <label class="ck"><input type="checkbox" id="dbg">顯示人體判定範圍（測試用）</label>
-  <div id="err"></div>
+  <label class="ck"><input type="checkbox" id="showhit">顯示人體判定範圍（測試用）</label>
+  <div id="errmsg"></div>
   <p class="s">注意腳下和周遭，不要在馬路上玩，也不要對陌生人瞄準。兩支手機連同一個 Wi‑Fi 最穩。</p>
 </div>
 
@@ -400,7 +400,7 @@ function draw(now){
   X.clearRect(0,0,Wd,Hd);
   if(!S)return;
   // debug body regions
-  if($('dbg').checked&&now-poseT<400)for(const L of poses){const g=bodyGeo(L);if(!g)continue;
+  if($('showhit').checked&&now-poseT<400)for(const L of poses){const g=bodyGeo(L);if(!g)continue;
     X.lineWidth=2;X.strokeStyle='rgba(255,80,80,.8)';if(g.head){X.beginPath();X.arc(g.head.x,g.head.y,g.head.r,0,7);X.stroke()}
     X.strokeStyle='rgba(80,200,255,.8)';X.beginPath();X.moveTo(g.sm.x,g.sm.y);X.lineTo(g.hm.x,g.hm.y);X.stroke();
     X.strokeStyle='rgba(120,255,120,.7)';for(const [a,b,,r] of g.limbs){X.lineWidth=r*2;X.globalAlpha=.25;X.beginPath();X.moveTo(a.x,a.y);X.lineTo(b.x,b.y);X.stroke()}X.globalAlpha=1}
@@ -421,7 +421,7 @@ function draw(now){
     X.beginPath();for(const [sx,sy] of[[1,1],[1,-1],[-1,1],[-1,-1]]){X.moveTo(cx+sx*a,cy+sy*a);X.lineTo(cx+sx*b,cy+sy*b)}X.stroke();
     X.font=`900 ${Math.round(20*U())}px system-ui,sans-serif`;X.textAlign='center';X.fillStyle=head?'#ff5050':'#fff';
     X.fillText(`${hitInfo.kill?'擊殺 ':''}${head?'爆頭 ':''}-${hitInfo.d}（${PART[hitInfo.part]}）`,cx,cy-34-hk*20);X.globalAlpha=1}
-  if(lastHitPt&&now-lastHitPt.t<250&&$('dbg').checked){X.fillStyle=lastHitPt.part?'#ff0':'#f0f';X.beginPath();X.arc(lastHitPt.x,lastHitPt.y,4,0,7);X.fill()}
+  if(lastHitPt&&now-lastHitPt.t<250&&$('showhit').checked){X.fillStyle=lastHitPt.part?'#ff0':'#f0f';X.beginPath();X.arc(lastHitPt.x,lastHitPt.y,4,0,7);X.fill()}
   // hurt vignette
   const uk=(now-hurtFx)/600;
   if(uk<1){const g=X.createRadialGradient(Wd/2,Hd/2,Math.min(Wd,Hd)*.25,Wd/2,Hd/2,Math.max(Wd,Hd)*.7);g.addColorStop(0,'rgba(255,0,0,0)');g.addColorStop(1,`rgba(220,0,0,${.65*(1-uk)})`);X.fillStyle=g;X.fillRect(0,0,Wd,Hd)}
@@ -499,7 +499,7 @@ async function startCam(){
 
 /* ======== screens / flow ======== */
 const show=id=>{for(const s of document.querySelectorAll('.scr'))s.classList.toggle('on',s.id===id);$('game').classList.toggle('on',id==='game')};
-const err=m=>tx('err',m||'');
+const err=m=>tx('errmsg',m||'');
 async function prepare(){
   initAudio();err('開啟鏡頭…');
   await startCam();
