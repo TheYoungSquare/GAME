@@ -308,7 +308,7 @@ function detect(now){
   lastVT=V.currentTime;
   try{const r=pl.detectForVideo(V,now);poses=r.landmarks||[];poseT=now}catch(e){}
 }
-const Z=()=>scoped?2.5:1;
+const Z=()=>scoped?2:1;
 function toScr(l){
   const vw=V.videoWidth||1,vh=V.videoHeight||1,s=Math.max(Wd/vw,Hd/vh),ox=(Wd-vw*s)/2,oy=(Hd-vh*s)/2,z=Z();
   const x=l.x*vw*s+ox,y=l.y*vh*s+oy;
@@ -405,7 +405,7 @@ function draw(now){
     X.strokeStyle='rgba(80,200,255,.8)';X.beginPath();X.moveTo(g.sm.x,g.sm.y);X.lineTo(g.hm.x,g.hm.y);X.stroke();
     X.strokeStyle='rgba(120,255,120,.7)';for(const [a,b,,r] of g.limbs){X.lineWidth=r*2;X.globalAlpha=.25;X.beginPath();X.moveTo(a.x,a.y);X.lineTo(b.x,b.y);X.stroke()}X.globalAlpha=1}
   // scope
-  if(scoped){const r=Math.min(Wd,Hd)*.46;X.fillStyle='#000';X.beginPath();X.rect(0,0,Wd,Hd);X.arc(Wd/2,Hd/2,r,0,7,true);X.fill('evenodd');
+  if(scoped){const r=Math.min(Wd,Hd)*.46;X.fillStyle='#000';X.beginPath();X.rect(0,0,Wd,Hd);X.moveTo(Wd/2+r,Hd/2);X.arc(Wd/2,Hd/2,r,0,Math.PI*2,true);X.closePath();X.fill('evenodd');
     X.strokeStyle='#000';X.lineWidth=2;X.beginPath();X.moveTo(Wd/2-r,Hd/2);X.lineTo(Wd/2+r,Hd/2);X.moveTo(Wd/2,Hd/2-r);X.lineTo(Wd/2,Hd/2+r);X.stroke()}
   drawGun(now);
   // crosshair
