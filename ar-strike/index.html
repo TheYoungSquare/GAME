@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>實境槍戰</title>
+<style>
+:root{--acc:#ffb020;--ct:#5aa9ff;--t:#ffb020;--ok:#4cff6a;--bad:#ff4040}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0d0f12;color:#fff;font:16px/1.45 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#v{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;transform-origin:50% 50%}
+#c{position:fixed;inset:0;width:100%;height:100%}
+.scr{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(env(safe-area-inset-top) + 20px) 22px calc(env(safe-area-inset-bottom) + 20px);text-align:center}
+.scr.on{display:flex}
+#menu{background:linear-gradient(160deg,#1b2129,#0d0f12)}
+h1{margin:0;font-size:48px;line-height:1.05;letter-spacing:.02em}
+h1 b{color:var(--acc)}
+h2{margin:0;font-size:30px;line-height:1.1}
+p{margin:0;max-width:30em}
+.s{font-size:13px;opacity:.75}
+button{font:inherit;font-weight:800;font-size:18px;min-height:52px;min-width:230px;padding:0 24px;border-radius:12px;border:0;background:var(--acc);color:#1a1000;cursor:pointer}
+button.g{background:transparent;color:#fff;border:2px solid #fff6}
+button:disabled{opacity:.35}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+label.ck{display:flex;gap:8px;align-items:center;font-size:14px;opacity:.85}
+label.ck input{width:20px;height:20px}
+#err{color:#ff9a8a;font-size:14px;min-height:1.4em}
+#qrbox{background:#fff;padding:10px;border-radius:12px;line-height:0}
+#qrbox svg{width:min(64vw,260px);height:auto}
+#code{font:700 20px ui-monospace,monospace;letter-spacing:.1em;opacity:.8}
+#scan{background:transparent;justify-content:flex-start}
+#scan .frame{margin-top:18vh;width:min(70vw,280px);aspect-ratio:1;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.55)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+
+<div class="scr on" id="menu">
+  <h1>實境<b>槍戰</b></h1>
+  <p>一對一連線。畫面是真實場景，對手是鏡頭裡的真人，準心對到人點螢幕開槍。照 CS2 規則：每回合購買、回合經濟、先拿 5 勝。</p>
+  <button id="bHost">建立房間</button>
+  <button class="g" id="bJoin">掃房主 QR 加入</button>
+  <button class="g" id="bPrac">單人練習（測試判定）</button>
+  <label class="ck"><input type="checkbox" id="dbg">顯示人體判定範圍（測試用）</label>
+  <div id="err"></div>
+  <p class="s">注意腳下和周遭，不要在馬路上玩，也不要對陌生人瞄準。兩支手機連同一個 Wi‑Fi 最穩。</p>
+</div>
+
+<div class="scr" id="lobby" style="background:#0d0f12">
+  <h2>請對手掃描</h2>
+  <div id="qrbox"></div>
+  <div id="code"></div>
+  <p id="lmsg">等待對手加入…</p>
+  <button class="g" id="bBack1">取消</button>
+</div>
+
+<div class="scr" id="scan">
+  <div class="frame"></div>
+  <p id="smsg" style="text-shadow:0 1px 6px #000">對準房主手機上的 QR code</p>
+  <button class="g" id="bBack2" style="background:#0008">取消</button>
+</div>
+
+<style>
+#game{position:fixed;inset:0;display:none;pointer-events:none}
+#game.on{display:block}
+#top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:14px;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px;text-shadow:0 1px 6px #000;font-weight:800}
+.sc{font-size:26px;min-width:2ch;text-align:center}
+.side{font-size:13px;padding:2px 8px;border-radius:6px;background:#0008}
+#clock{font:800 22px ui-monospace,monospace;padding:2px 10px;border-radius:8px;background:#0009}
+#phase{position:absolute;top:calc(env(safe-area-inset-top) + 50px);left:0;right:0;text-align:center;font-size:15px;font-weight:700;text-shadow:0 1px 6px #000}
+#bl{position:absolute;left:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);text-shadow:0 1px 6px #000;font-weight:800}
+#hp{font-size:34px;line-height:1}
+#ar{font-size:15px;opacity:.9}
+#money{position:absolute;top:calc(env(safe-area-inset-top) + 76px);left:14px;font:800 22px ui-monospace,monospace;color:var(--ok);text-shadow:0 1px 6px #000}
+#br{position:absolute;right:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);text-align:right;text-shadow:0 1px 6px #000;font-weight:800}
+#am{font-size:30px;line-height:1}
+#wn{font-size:14px;opacity:.9}
+.btn{position:absolute;pointer-events:auto;min-width:0;min-height:0;width:62px;height:62px;border-radius:50%;padding:0;font-size:15px;background:#000a;color:#fff;border:2px solid #fff7}
+#bReload{right:14px;bottom:calc(env(safe-area-inset-bottom) + 96px)}
+#bSwap{right:86px;bottom:calc(env(safe-area-inset-bottom) + 96px)}
+#bScope{right:158px;bottom:calc(env(safe-area-inset-bottom) + 96px)}
+#bBuy{left:14px;bottom:calc(env(safe-area-inset-bottom) + 96px);background:var(--acc);color:#1a1000;border:0}
+#banner{position:absolute;left:50%;top:30%;transform:translateX(-50%);width:min(92vw,420px);display:none;background:#000c;border-radius:14px;padding:16px 18px;text-align:center}
+#banner h3{margin:0 0 6px;font-size:28px}
+#banner div{font-size:15px}
+#dead{position:absolute;left:0;right:0;top:44%;text-align:center;font-size:30px;font-weight:900;color:var(--bad);text-shadow:0 2px 10px #000;display:none}
+#feed{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 50px);text-align:right;font-size:14px;font-weight:700;text-shadow:0 1px 6px #000}
+</style>
+<div id="game">
+  <div id="top"><span class="side" id="lsd">CT</span><span class="sc" id="ls">0</span><span id="clock">0:00</span><span class="sc" id="rs">0</span><span class="side" id="rsd">T</span></div>
+  <div id="phase"></div>
+  <div id="money">$800</div>
+  <div id="feed"></div>
+  <div id="bl"><div id="hp">100</div><div id="ar">護甲 0</div></div>
+  <div id="br"><div id="am">20 / 120</div><div id="wn">Glock-18</div></div>
+  <button class="btn" id="bReload">換彈</button>
+  <button class="btn" id="bSwap">切槍</button>
+  <button class="btn" id="bScope" style="display:none">開鏡</button>
+  <button class="btn" id="bBuy">購買</button>
+  <div id="dead">陣亡</div>
+  <div id="banner"><h3 id="bnT"></h3><div id="bnD"></div></div>
+</div>
+
+<style>
+#shop{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;display:none;background:#14181dee;border-radius:18px 18px 0 0;padding:14px 14px calc(env(safe-area-inset-bottom) + 14px)}
+#shop.on{display:block}
+#shop header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#shop header b{font:800 24px ui-monospace,monospace;color:var(--ok)}
+#shop header button{min-width:0;min-height:44px;padding:0 18px;font-size:16px}
+.cat{font-size:13px;opacity:.7;margin:10px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.it{min-width:0;min-height:64px;padding:8px 10px;border-radius:10px;background:#232a33;color:#fff;text-align:left;font-size:15px;font-weight:700;display:flex;flex-direction:column;justify-content:center}
+.it small{font:600 14px ui-monospace,monospace;color:var(--ok)}
+.it.own{outline:2px solid var(--ok)}
+.it:disabled small{color:#999}
+</style>
+<div id="shop"><header><b id="shm">$800</b><span id="shs" class="s"></span><button id="bShopX">完成</button></header><div id="shl"></div></div>
+
+<div class="scr" id="over" style="background:#000c">
+  <h2 id="ovT"></h2>
+  <div id="ovS" style="font:900 56px ui-monospace,monospace"></div>
+  <button id="bRe">再來一場</button>
+  <button class="g" id="bQuit">回主選單</button>
+</div>
+
+<div class="scr" id="lost" style="background:#000d">
+  <h2>連線中斷</h2>
+  <p id="lostm">對手離開了，或網路斷了。</p>
+  <button id="bQuit2">回主選單</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script type="module">
+{
+const $=i=>document.getElementById(i);
+const V=$('v'),C=$('c'),X=C.getContext('2d');
+let Wd=0,Hd=0;
+function resize(){const d=Math.min(devicePixelRatio||1,2);Wd=innerWidth;Hd=innerHeight;C.width=Wd*d;C.height=Hd*d;X.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',resize);resize();
+const U=()=>Math.min(Wd,Hd)/400;
+
+/* ======== rules (CS2 competitive) ======== */
+const BUY_MS=20000,LIVE_MS=115000,END_MS=6000,WIN_TO=5,HALF_AFTER=4,MAXM=16000,WIN$=3250;
+const lossBonus=c=>1400+500*Math.min(c,4);
+// side: T / CT / B(both)  kind: pistol smg rifle sniper
+const W={
+ glock:{n:'Glock-18',side:'T',slot:'sec',price:200,dmg:30,ap:.47,rpm:400,auto:0,mag:20,res:120,rl:2.3,kill:300,sp:.010,kick:.010,kind:'pistol'},
+ usp:{n:'USP-S',side:'CT',slot:'sec',price:200,dmg:35,ap:.505,rpm:352,auto:0,mag:12,res:24,rl:2.2,kill:300,sp:.008,kick:.010,kind:'pistol'},
+ p250:{n:'P250',side:'B',slot:'sec',price:300,dmg:38,ap:.64,rpm:400,auto:0,mag:13,res:26,rl:2.2,kill:300,sp:.011,kick:.013,kind:'pistol'},
+ deagle:{n:'Desert Eagle',side:'B',slot:'sec',price:700,dmg:53,ap:.932,rpm:267,auto:0,mag:7,res:35,rl:2.2,kill:300,sp:.014,kick:.03,kind:'pistol'},
+ mac10:{n:'MAC-10',side:'T',slot:'prim',price:1050,dmg:29,ap:.575,rpm:800,auto:1,mag:30,res:100,rl:2.6,kill:600,sp:.018,kick:.007,kind:'smg'},
+ mp9:{n:'MP9',side:'CT',slot:'prim',price:1250,dmg:26,ap:.60,rpm:857,auto:1,mag:30,res:120,rl:2.1,kill:600,sp:.016,kick:.007,kind:'smg'},
+ ak:{n:'AK-47',side:'T',slot:'prim',price:2700,dmg:36,ap:.775,rpm:600,auto:1,mag:30,res:90,rl:2.5,kill:300,sp:.006,kick:.011,kind:'rifle'},
+ m4:{n:'M4A1-S',side:'CT',slot:'prim',price:2900,dmg:38,ap:.70,rpm:600,auto:1,mag:20,res:80,rl:3.1,kill:300,sp:.005,kick:.009,kind:'rifle'},
+ awp:{n:'AWP',side:'B',slot:'prim',price:4750,dmg:115,ap:.975,rpm:41,auto:0,mag:5,res:30,rl:3.7,kill:100,sp:.002,kick:.05,kind:'sniper'}
+};
+const GEAR={vest:{n:'防彈背心',price:650},helm:{n:'背心＋頭盔',price:1000}};
+const MULT={head:4,chest:1,stomach:1.25,arm:1,leg:.75};
+const PART={head:'頭',chest:'胸',stomach:'腹',arm:'手',leg:'腳'};
+
+/* ======== net + match state ======== */
+let peer=null,conn=null,isHost=false,practice=false,me='h',S=null,prevS=null,phaseEnd=0,hostTimer=0;
+const other=k=>k==='h'?'c':'h';
+const myP=()=>S&&S.p[me];
+const mySide=()=>S?S.side[me]:'CT';
+function freshP(side){return{money:800,hp:100,armor:0,helm:false,prim:null,sec:side==='CT'?'usp':'glock',alive:true,loss:1,ctb:0,kills:0}}
+function send(m){try{conn&&conn.open&&conn.send(m)}catch(e){}}
+function deliver(k,m){if(k===me)onMsg(m);else send(m)}
+
+function hostNewMatch(){
+  const hs=Math.random()<.5?'CT':'T',cs=hs==='CT'?'T':'CT';
+  S={phase:'buy',round:1,rem:0,score:{h:0,c:0},side:{h:hs,c:cs},p:{h:freshP(hs),c:freshP(cs)},banner:null,half:false};
+  phaseEnd=performance.now()+BUY_MS;push();
+}
+function push(){S.rem=Math.max(0,phaseEnd-performance.now());send({t:'state',S});applyState(JSON.parse(JSON.stringify(S)))}
+function hostTick(){
+  if(!S||practice)return;const now=performance.now();
+  if(now<phaseEnd){if(Math.floor(now/1000)!==hostTick.s){hostTick.s=Math.floor(now/1000);push()}return}
+  if(S.phase==='buy'){S.phase='live';phaseEnd=now+LIVE_MS;push()}
+  else if(S.phase==='live'){const ct=S.side.h==='CT'?'h':'c';endRound(ct,'time')}
+  else if(S.phase==='end'){
+    if(S.score.h>=WIN_TO||S.score.c>=WIN_TO){S.phase='over';phaseEnd=Infinity;push();return}
+    S.round++;S.banner=null;S.half=false;
+    if(S.round===HALF_AFTER+1){
+      for(const k of['h','c']){S.side[k]=S.side[k]==='CT'?'T':'CT';S.p[k]=freshP(S.side[k])}
+      S.half=true;
+    }else for(const k of['h','c']){const p=S.p[k];
+      if(!p.alive){p.prim=null;p.sec=S.side[k]==='CT'?'usp':'glock';p.armor=0;p.helm=false}
+      p.hp=100;p.alive=true;p.ctb=0}
+    S.phase='buy';phaseEnd=now+BUY_MS;push();
+  }
+}
+function endRound(wk,reason){
+  const lk=other(wk),w=S.p[wk],l=S.p[lk],earn={h:[],c:[]};
+  S.score[wk]++;
+  w.money=Math.min(MAXM,w.money+WIN$);earn[wk].push(['回合勝利',WIN$]);w.loss=Math.max(0,w.loss-1);
+  if(reason==='time'&&S.side[lk]==='T'&&l.alive){earn[lk].push(['時間到還活著的 T 不給錢',0])}
+  else{const b=lossBonus(l.loss);l.money=Math.min(MAXM,l.money+b);earn[lk].push([`連敗補償`,b])}
+  l.loss=Math.min(l.loss+1,4);
+  for(const k of['h','c']){const p=S.p[k];if(p.ctb&&p.alive){p.money=Math.min(MAXM,p.money+p.ctb);earn[k].push(['CT 擊殺團隊獎金',p.ctb])}}
+  S.banner={win:wk,winSide:S.side[wk],reason,earn};
+  S.phase='end';phaseEnd=performance.now()+END_MS;push();
+}
+function applyHit(sk,part,wid){
+  if(practice){const d=Math.round(W[wid].dmg*MULT[part]);onMsg({t:'hitok',d,part,kill:d>=100});return}
+  if(!S||S.phase!=='live')return;
+  const s=S.p[sk],vk=other(sk),v=S.p[vk],wp=W[wid];
+  if(!wp||!MULT[part]||!s.alive||!v.alive)return;
+  let d=wp.dmg*MULT[part];
+  const armored=part==='head'?(v.helm&&v.armor>0):(part!=='leg'&&v.armor>0);
+  if(armored){const hpD=d*wp.ap;v.armor=Math.max(0,Math.round(v.armor-(d-hpD)*.5));if(!v.armor)v.helm=false;d=hpD}
+  d=Math.round(d);v.hp=Math.max(0,v.hp-d);
+  const kill=v.hp<=0;
+  deliver(sk,{t:'hitok',d,part,kill});deliver(vk,{t:'hurt',d,part,kill,w:wid});
+  if(kill){v.alive=false;s.kills++;s.money=Math.min(MAXM,s.money+wp.kill);
+    if(S.side[sk]==='CT')s.ctb+=50;
+    S.feed=`${S.side[sk]} 用 ${wp.n} 擊殺 ${S.side[vk]}${part==='head'?'（爆頭）':''}　+$${wp.kill}`;
+    endRound(sk,'kill')}
+  else push();
+}
+function hostBuy(k,item){
+  if(!S)return;const p=S.p[k],side=S.side[k];
+  if(!practice&&(S.phase!=='buy'||!p.alive))return;
+  const wp=W[item];
+  if(wp){
+    if(wp.side!=='B'&&wp.side!==side)return;
+    if(p[wp.slot]===item||p.money<wp.price)return;
+    p.money-=wp.price;p[wp.slot]=item;
+  }else if(item==='vest'){if(p.armor>=100||p.money<650)return;p.money-=650;p.armor=100}
+  else if(item==='helm'){const c=helmPrice(p);if(!c||p.money<c)return;p.money-=c;p.armor=100;p.helm=true}
+  else return;
+  if(practice)p.money=16000;
+  deliver(k,{t:'bought',item});push();
+}
+const helmPrice=p=>p.helm&&p.armor>=100?0:(p.armor>=100?350:1000);
+
+function onMsg(m){
+  if(!m||typeof m!=='object')return;
+  if(m.t==='state'&&!isHost){phaseEnd=performance.now()+(m.S.rem??0);applyState(m.S)}
+  else if(m.t==='buy'&&isHost)hostBuy('c',String(m.item));
+  else if(m.t==='hit'&&isHost)applyHit('c',String(m.part),String(m.w));
+  else if(m.t==='shot')shotSound(m.w,true);
+  else if(m.t==='hitok'){hitFx=performance.now();hitInfo=m;if(m.kill)beep(1200,.12,.15)}
+  else if(m.t==='hurt'){hurtFx=performance.now();hurtInfo=m;try{navigator.vibrate?.(m.kill?[80,40,200]:60)}catch(e){}}
+  else if(m.t==='bought'){giveAmmo(m.item);if(W[m.item]){slot=W[m.item].slot;scoped=false}}
+  else if(m.t==='again'&&isHost&&S&&S.phase==='over')hostNewMatch();
+}
+
+/* ======== local player ======== */
+let ammo={},slot='sec',lastShot=0,trigger=false,reloadEnd=0,spray=0,scoped=false,hitFx=0,hitInfo=null,hurtFx=0,hurtInfo=null,flashT=0,kickT=0;
+const curW=()=>{const p=myP();if(!p)return'glock';return slot==='prim'&&p.prim?p.prim:p.sec};
+function giveAmmo(id){if(W[id])ammo[id]={mag:W[id].mag,res:W[id].res}}
+function applyState(ns){
+  prevS=S;S=ns;
+  const p=myP();
+  const newRound=S.phase==='buy'&&(!prevS||prevS.round!==S.round||prevS.phase!=='buy');
+  if(newRound){ammo={};if(p.prim)giveAmmo(p.prim);giveAmmo(p.sec);slot=p.prim?'prim':'sec';scoped=false;reloadEnd=0;if(p.alive)openShop()}
+  for(const id of[p.prim,p.sec])if(id&&!ammo[id])giveAmmo(id);
+  if(slot==='prim'&&!p.prim)slot='sec';
+  if(S.phase!=='buy'&&!practice)closeShop();
+  if(S.phase==='over')showOver();
+  if(S.feed&&(!prevS||prevS.feed!==S.feed)){$('feed').textContent=S.feed;clearTimeout(applyState.f);applyState.f=setTimeout(()=>$('feed').textContent='',5000)}
+  renderShop();
+}
+function startReload(){
+  const id=curW(),w=W[id],a=ammo[id];
+  if(!a||reloadEnd||a.mag>=w.mag||a.res<=0)return;
+  scoped=false;reloadEnd=performance.now()+w.rl*1000;beep(300,.05,.08);
+}
+function canShoot(){return S&&myP()?.alive&&(practice||S.phase==='live')}
+function tryFire(now,first){
+  if(!canShoot())return;
+  const id=curW(),w=W[id],a=ammo[id];
+  if(!a||reloadEnd)return;
+  if(!w.auto&&!first)return;
+  if(now-lastShot<60000/w.rpm)return;
+  if(a.mag<=0){if(first)beep(900,.02,.05);if(a.res>0)startReload();return}
+  a.mag--;lastShot=now;flashT=now;kickT=now;
+  const base=(id==='awp'&&!scoped)?.09:w.sp;
+  const spread=(base+spray)*Math.min(Wd,Hd);
+  spray=Math.min(spray+w.kick,.06);
+  const r=spread*Math.sqrt(Math.random()),q=Math.random()*Math.PI*2;
+  const x=Wd/2+Math.cos(q)*r,y=Hd/2+Math.sin(q)*r-spray*Math.min(Wd,Hd)*.3;
+  shotSound(id,false);send({t:'shot',w:id});
+  const part=hitTest(x,y);
+  lastHitPt={x,y,t:now,part};
+  if(part){if(isHost||practice)applyHit(me,part,id);else send({t:'hit',part,w:id})}
+  if(id==='awp')scoped=false;
+  if(a.mag===0&&a.res>0)setTimeout(startReload,250);
+}
+let lastHitPt=null;
+
+/* ======== pose detection ======== */
+let pl=null,poses=[],poseT=0,lastVT=-1;
+const VER='0.10.14';
+async function loadPose(){
+  const vision=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`);
+  const fs=await vision.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`);
+  const o=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:d},runningMode:'VIDEO',numPoses:2,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+  try{pl=await vision.PoseLandmarker.createFromOptions(fs,o('GPU'))}catch(e){pl=await vision.PoseLandmarker.createFromOptions(fs,o('CPU'))}
+}
+function detect(now){
+  if(!pl||V.readyState<2||V.currentTime===lastVT)return;
+  lastVT=V.currentTime;
+  try{const r=pl.detectForVideo(V,now);poses=r.landmarks||[];poseT=now}catch(e){}
+}
+const Z=()=>scoped?2.5:1;
+function toScr(l){
+  const vw=V.videoWidth||1,vh=V.videoHeight||1,s=Math.max(Wd/vw,Hd/vh),ox=(Wd-vw*s)/2,oy=(Hd-vh*s)/2,z=Z();
+  const x=l.x*vw*s+ox,y=l.y*vh*s+oy;
+  return{x:Wd/2+(x-Wd/2)*z,y:Hd/2+(y-Hd/2)*z,v:l.visibility??1};
+}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,v:Math.min(a.v,b.v)});
+function segD(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((p.x-a.x)*dx+(p.y-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t)}
+function bodyGeo(L){
+  const P=L.map(toScr),ok=i=>P[i]&&P[i].v>.45;
+  if(!ok(11)||!ok(12))return null;
+  const ls=P[11],rs=P[12],sw=dist(ls,rs)||1,sm=mid(ls,rs);
+  const hc=ok(0)?P[0]:(ok(7)&&ok(8))?mid(P[7],P[8]):null;
+  let dx=-(rs.y-ls.y)/sw,dy=(rs.x-ls.x)/sw;
+  if(hc){if((hc.x-sm.x)*dx+(hc.y-sm.y)*dy>0){dx=-dx;dy=-dy}}else if(dy<0){dx=-dx;dy=-dy}
+  const lh=ok(23)?P[23]:{x:ls.x+dx*sw*1.35,y:ls.y+dy*sw*1.35},rh=ok(24)?P[24]:{x:rs.x+dx*sw*1.35,y:rs.y+dy*sw*1.35};
+  const hm=mid(lh,rh),hw=dist(lh,rh);
+  const hr=Math.max(sw*.3,ok(7)&&ok(8)?dist(P[7],P[8])*.7:0);
+  const head=hc?{x:hc.x-dx*hr*.15,y:hc.y-dy*hr*.15,r:hr}:null;
+  const limbs=[];
+  for(const [a,b,k] of[[11,13,'arm'],[13,15,'arm'],[12,14,'arm'],[14,16,'arm'],[23,25,'leg'],[25,27,'leg'],[24,26,'leg'],[26,28,'leg']])
+    if(ok(a)&&ok(b))limbs.push([P[a],P[b],k,sw*(k==='arm'?.13:.16)]);
+  return{sw,sm,hm,hw,head,limbs};
+}
+function hitGeo(g,p){
+  if(g.head&&dist(p,g.head)<g.head.r)return'head';
+  if(g.head&&segD(p,g.sm,g.head)<g.sw*.14)return'chest';
+  const ax=g.hm.x-g.sm.x,ay=g.hm.y-g.sm.y,al=Math.hypot(ax,ay)||1,ux=ax/al,uy=ay/al;
+  const t=((p.x-g.sm.x)*ux+(p.y-g.sm.y)*uy)/al,lat=Math.abs((p.x-g.sm.x)*-uy+(p.y-g.sm.y)*ux);
+  if(t>=-.08&&t<=1.05){const half=(g.sw+(g.hw-g.sw)*Math.max(0,Math.min(1,t)))/2*1.12;if(lat<=half)return t<.55?'chest':'stomach'}
+  for(const [a,b,k,r] of g.limbs)if(segD(p,a,b)<r)return k;
+  return null;
+}
+function hitTest(x,y){
+  if(performance.now()-poseT>400)return null;
+  for(const L of poses){const g=bodyGeo(L);if(g){const r=hitGeo(g,{x,y});if(r)return r}}
+  return null;
+}
+
+/* ======== sound ======== */
+let ac=null,noiseBuf=null;
+function initAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+  if(!noiseBuf){noiseBuf=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}}catch(e){}}
+function shotSound(id,far){
+  if(!ac||!noiseBuf)return;const w=W[id];if(!w)return;
+  const t=ac.currentTime,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
+  s.buffer=noiseBuf;f.type='lowpass';
+  const big=w.kind==='sniper'?1:w.kind==='rifle'?.7:w.kind==='smg'?.45:id==='deagle'?.7:.5;
+  f.frequency.value=far?900:2500+big*2000;
+  g.gain.setValueAtTime((far?.25:.6)*(.6+big*.6),t);g.gain.exponentialRampToValueAtTime(.001,t+.08+big*.35);
+  s.connect(f).connect(g).connect(ac.destination);s.start(t);s.stop(t+.5);
+  if(!far)beep(80+big*40,.06,.25);
+}
+function beep(fr,len,vol){if(!ac)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.frequency.value=fr;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len+.02)}
+
+/* ======== drawing ======== */
+function drawGun(now){
+  const id=curW(),w=W[id],u=U()*1.15;
+  if(scoped||!myP()?.alive)return;
+  const k=Math.max(0,1-(now-kickT)/120),rl=reloadEnd?Math.sin(Math.min(1,(reloadEnd-now)/(w.rl*1000))*Math.PI):0;
+  X.save();
+  X.translate(Wd*(w.kind==='pistol'?.64:.72)+k*14*u,Hd-62*u-(Wd>Hd?10:40)*u+k*10*u+rl*70*u);
+  X.rotate((w.kind==='pistol'?.42:.32)+k*.08+rl*.4);X.scale(u,u);
+  const metal='#2b2f35',hi='#4b525b',dark='#16191d',wood='#7b4a27';
+  const R=(x,y,w2,h,c)=>{X.fillStyle=c;X.fillRect(x,y,w2,h)};
+  const poly=(pts,c)=>{X.fillStyle=c;X.beginPath();pts.forEach(([a,b],i)=>i?X.lineTo(a,b):X.moveTo(a,b));X.closePath();X.fill()};
+  let tip=-80;
+  if(w.kind==='pistol'){
+    const L=id==='deagle'?95:80;tip=-L;
+    poly([[4,2],[26,2],[36,56],[12,60]],dark);
+    R(-L,-16,L+30,20,metal);R(-L,-16,L+30,4,hi);R(-L+10,4,L-6,8,dark);
+    X.strokeStyle=dark;X.lineWidth=4;X.beginPath();X.arc(-2,14,10,0,Math.PI);X.stroke();
+  }else{
+    const L=w.kind==='sniper'?175:w.kind==='rifle'?145:110;tip=-L;
+    R(-L,-8,L*.45,7,dark);
+    R(-L*.6,-14,L*.32,18,id==='ak'?wood:metal);
+    R(-L*.3,-18,L*.48,24,metal);R(-L*.3,-18,L*.48,4,hi);
+    if(w.kind==='sniper'){R(-L*.32,-34,L*.4,12,dark);R(-L*.34,-36,8,16,metal);R(-L*.0,-36,8,16,metal)}
+    else R(-L*.2,-24,L*.16,6,dark);
+    if(w.kind==='rifle')poly([[-L*.17,6],[-L*.06,6],[-L*.0+4,52],[-L*.13,58]],id==='ak'?'#3a3f45':dark);
+    else if(w.kind==='smg')R(-L*.2,6,14,44,dark);
+    else R(-L*.16,6,22,18,dark);
+    poly([[L*.12,4],[L*.22,4],[L*.28,50],[L*.16,54]],dark);
+    if(w.kind!=='smg')poly([[L*.18,-16],[L*.55,-12],[L*.55,18],[L*.18,6]],id==='ak'?wood:dark);
+  }
+  if(now-flashT<55){X.fillStyle='#ffd25a';X.beginPath();for(let i=0;i<10;i++){const a=i/10*Math.PI*2,r=i%2?8:24;X.lineTo(tip-10+Math.cos(a)*r,-6+Math.sin(a)*r*.6)}X.fill();X.fillStyle='#fff6c0';X.beginPath();X.arc(tip-8,-6,7,0,7);X.fill()}
+  X.restore();
+}
+function draw(now){
+  X.clearRect(0,0,Wd,Hd);
+  if(!S)return;
+  // debug body regions
+  if($('dbg').checked&&now-poseT<400)for(const L of poses){const g=bodyGeo(L);if(!g)continue;
+    X.lineWidth=2;X.strokeStyle='rgba(255,80,80,.8)';if(g.head){X.beginPath();X.arc(g.head.x,g.head.y,g.head.r,0,7);X.stroke()}
+    X.strokeStyle='rgba(80,200,255,.8)';X.beginPath();X.moveTo(g.sm.x,g.sm.y);X.lineTo(g.hm.x,g.hm.y);X.stroke();
+    X.strokeStyle='rgba(120,255,120,.7)';for(const [a,b,,r] of g.limbs){X.lineWidth=r*2;X.globalAlpha=.25;X.beginPath();X.moveTo(a.x,a.y);X.lineTo(b.x,b.y);X.stroke()}X.globalAlpha=1}
+  // scope
+  if(scoped){const r=Math.min(Wd,Hd)*.46;X.fillStyle='#000';X.beginPath();X.rect(0,0,Wd,Hd);X.arc(Wd/2,Hd/2,r,0,7,true);X.fill('evenodd');
+    X.strokeStyle='#000';X.lineWidth=2;X.beginPath();X.moveTo(Wd/2-r,Hd/2);X.lineTo(Wd/2+r,Hd/2);X.moveTo(Wd/2,Hd/2-r);X.lineTo(Wd/2,Hd/2+r);X.stroke()}
+  drawGun(now);
+  // crosshair
+  if(myP()?.alive&&!scoped){
+    const id=curW(),base=(id==='awp')?.09:W[id].sp,gap=4+(base+spray)*Math.min(Wd,Hd)*.6,len=9,cx=Wd/2,cy=Hd/2;
+    X.lineWidth=2.5;X.strokeStyle='rgba(0,0,0,.6)';
+    for(const s of[3.5,2]){X.lineWidth=s;X.strokeStyle=s>3?'rgba(0,0,0,.6)':(canShoot()?'#4cff6a':'#bbb');X.beginPath();
+      X.moveTo(cx-gap-len,cy);X.lineTo(cx-gap,cy);X.moveTo(cx+gap,cy);X.lineTo(cx+gap+len,cy);X.moveTo(cx,cy-gap-len);X.lineTo(cx,cy-gap);X.moveTo(cx,cy+gap);X.lineTo(cx,cy+gap+len);X.stroke()}
+  }
+  // hit marker
+  const hk=(now-hitFx)/450;
+  if(hk<1&&hitInfo){const head=hitInfo.part==='head';X.globalAlpha=1-hk;X.strokeStyle=head?'#ff3b3b':'#fff';X.lineWidth=3;const cx=Wd/2,cy=Hd/2,a=10,b=20;
+    X.beginPath();for(const [sx,sy] of[[1,1],[1,-1],[-1,1],[-1,-1]]){X.moveTo(cx+sx*a,cy+sy*a);X.lineTo(cx+sx*b,cy+sy*b)}X.stroke();
+    X.font=`900 ${Math.round(20*U())}px system-ui,sans-serif`;X.textAlign='center';X.fillStyle=head?'#ff5050':'#fff';
+    X.fillText(`${hitInfo.kill?'擊殺 ':''}${head?'爆頭 ':''}-${hitInfo.d}（${PART[hitInfo.part]}）`,cx,cy-34-hk*20);X.globalAlpha=1}
+  if(lastHitPt&&now-lastHitPt.t<250&&$('dbg').checked){X.fillStyle=lastHitPt.part?'#ff0':'#f0f';X.beginPath();X.arc(lastHitPt.x,lastHitPt.y,4,0,7);X.fill()}
+  // hurt vignette
+  const uk=(now-hurtFx)/600;
+  if(uk<1){const g=X.createRadialGradient(Wd/2,Hd/2,Math.min(Wd,Hd)*.25,Wd/2,Hd/2,Math.max(Wd,Hd)*.7);g.addColorStop(0,'rgba(255,0,0,0)');g.addColorStop(1,`rgba(220,0,0,${.65*(1-uk)})`);X.fillStyle=g;X.fillRect(0,0,Wd,Hd)}
+  if(myP()&&!myP().alive){X.fillStyle='rgba(30,30,30,.45)';X.fillRect(0,0,Wd,Hd)}
+}
+
+/* ======== HUD ======== */
+const fmt=ms=>{const s=Math.ceil(ms/1000);return`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+const tx=(id,v)=>{const e=$(id);if(e.textContent!==v)e.textContent=v};
+function hud(now){
+  if(!S)return;const p=myP(),side=mySide(),o=other(me),id=curW(),a=ammo[id]||{mag:0,res:0};
+  tx('lsd',practice?'練習':`你 ${side}`);tx('rsd',practice?'':`對手 ${S.side[o]}`);
+  $('lsd').style.color=side==='CT'?'var(--ct)':'var(--t)';$('rsd').style.color=S.side[o]==='CT'?'var(--ct)':'var(--t)';
+  tx('ls',practice?'':String(S.score[me]));tx('rs',practice?'':String(S.score[o]));
+  const rem=Math.max(0,phaseEnd-now);
+  tx('clock',practice?'∞':S.phase==='over'?'—':fmt(rem));
+  $('clock').style.color=S.phase==='buy'?'var(--acc)':rem<10000&&S.phase==='live'?'var(--bad)':'#fff';
+  let ph='';
+  if(practice)ph='練習模式：對著人開槍看判定，購買不花錢';
+  else if(S.phase==='buy')ph=`第 ${S.round} 回合　購買階段，散開找掩護，還不能開槍${S.half?'　（已換邊，金錢重置）':''}`;
+  else if(S.phase==='live')ph=side==='T'?`第 ${S.round} 回合　T 要在時間內擊殺 CT`:`第 ${S.round} 回合　CT 撐到時間到也算贏`;
+  tx('phase',ph);
+  tx('money',`$${p.money}`);
+  tx('hp',`${p.hp}`);$('hp').style.color=p.hp<=25?'var(--bad)':'#fff';
+  tx('ar',p.armor?`護甲 ${p.armor}${p.helm?'＋頭盔':''}`:'沒有護甲');
+  tx('am',reloadEnd?'換彈中…':`${a.mag} / ${a.res}`);tx('wn',W[id].n);
+  $('bBuy').style.display=(practice||(S.phase==='buy'&&p.alive))?'block':'none';
+  $('bScope').style.display=id==='awp'&&p.alive?'block':'none';tx('bScope',scoped?'關鏡':'開鏡');
+  $('bSwap').style.display=p.prim?'block':'none';
+  $('dead').style.display=!p.alive&&S.phase!=='over'?'block':'none';
+  const b=S.phase==='end'&&S.banner;
+  $('banner').style.display=b?'block':'none';
+  if(b){const mine=b.win===me;tx('bnT',`${b.winSide} 勝利${mine?'（你）':''}`);$('bnT').style.color=b.winSide==='CT'?'var(--ct)':'var(--t)';
+    const why=b.reason==='time'?'時間到，CT 守住':'擊殺對手';
+    tx('bnD',`${why}　｜　你這回合收入：${(b.earn[me]||[]).map(([n,v])=>`${n} +$${v}`).join('、')||'$0'}`)}
+}
+
+/* ======== shop ======== */
+function openShop(){if(myP()?.alive)$('shop').classList.add('on');renderShop()}
+function closeShop(){$('shop').classList.remove('on')}
+function renderShop(){
+  if(!S||!$('shop').classList.contains('on'))return;
+  const p=myP(),side=mySide();
+  tx('shm',`$${p.money}`);tx('shs',practice?'練習：不花錢':`你是 ${side}　剩 ${fmt(Math.max(0,phaseEnd-performance.now()))}`);
+  const it=(id,name,price,own,dis)=>`<button class="it${own?' own':''}" data-b="${id}"${dis?' disabled':''}>${name}<small>${own?'已擁有':'$'+price}</small></button>`;
+  const ws=k=>Object.entries(W).filter(([,w])=>w.kind===k||(k==='gun'&&w.kind!=='pistol')).filter(([,w])=>w.side==='B'||w.side===side);
+  const wb=([id,w])=>it(id,w.n,w.price,p[w.slot]===id,p[w.slot]===id||p.money<w.price);
+  const hp=helmPrice(p);
+  $('shl').innerHTML=`<div class="cat">手槍</div><div class="grid">${ws('pistol').map(wb).join('')}</div>`+
+    `<div class="cat">主武器</div><div class="grid">${ws('gun').map(wb).join('')}</div>`+
+    `<div class="cat">裝備</div><div class="grid">${it('vest','防彈背心',650,p.armor>=100,p.armor>=100||p.money<650)}${it('helm',p.armor>=100&&!p.helm?'補買頭盔':'背心＋頭盔',hp,!hp,!hp||p.money<hp)}</div>`+
+    `<p class="s" style="margin-top:12px">陣亡會掉光武器和護甲，活下來的回合可以留到下一回合。</p>`;
+}
+$('shl').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(!b||b.disabled)return;
+  const item=b.dataset.b;if(isHost||practice)hostBuy(me,item);else send({t:'buy',item});beep(600,.04,.08)});
+$('bShopX').addEventListener('click',closeShop);
+$('bBuy').addEventListener('click',e=>{e.stopPropagation();$('shop').classList.contains('on')?closeShop():openShop()});
+
+/* ======== input ======== */
+C.addEventListener('pointerdown',e=>{if(!S)return;initAudio();trigger=true;tryFire(performance.now(),true)});
+for(const ev of['pointerup','pointercancel','pointerleave'])C.addEventListener(ev,()=>trigger=false);
+$('bReload').addEventListener('click',startReload);
+$('bSwap').addEventListener('click',()=>{const p=myP();if(!p?.prim)return;slot=slot==='prim'?'sec':'prim';reloadEnd=0;scoped=false;beep(400,.03,.06)});
+$('bScope').addEventListener('click',()=>{if(curW()==='awp'&&!reloadEnd){scoped=!scoped;beep(250,.03,.06)}});
+
+/* ======== camera ======== */
+let stream=null,wake=null;
+async function startCam(){
+  if(stream)return;
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('要用 https 網址，在 Safari 或 Chrome 打開才能開鏡頭');
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  V.srcObject=stream;V.style.display='block';await V.play();
+  try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
+}
+
+/* ======== screens / flow ======== */
+const show=id=>{for(const s of document.querySelectorAll('.scr'))s.classList.toggle('on',s.id===id);$('game').classList.toggle('on',id==='game')};
+const err=m=>tx('err',m||'');
+async function prepare(){
+  initAudio();err('開啟鏡頭…');
+  await startCam();
+  if(!pl){err('載入人體辨識模型（第一次約 5–15 秒）…');await loadPose()}
+  err('');
+}
+function setupConn(c){
+  conn=c;
+  c.on('data',onMsg);
+  c.on('close',()=>{if(S&&S.phase!=='over'){show('lost')}});
+  c.on('error',()=>{});
+}
+$('bHost').addEventListener('click',async()=>{
+  try{await prepare()}catch(e){err(e.message||'鏡頭或模型載入失敗');return}
+  if(typeof Peer==='undefined'){err('連線元件沒載入，檢查網路');return}
+  isHost=true;practice=false;me='h';show('lobby');tx('lmsg','建立房間中…');
+  const id='arcs-'+Math.random().toString(36).slice(2,8);
+  peer=new Peer(id);
+  peer.on('open',pid=>{
+    const q=qrcode(0,'M');q.addData(pid);q.make();$('qrbox').innerHTML=q.createSvgTag({cellSize:6,margin:2});
+    tx('code',pid.slice(5).toUpperCase());tx('lmsg','等待對手掃描…');
+  });
+  peer.on('connection',c=>{
+    if(conn&&conn.open){c.close();return}
+    setupConn(c);
+    c.on('open',()=>{show('game');hostNewMatch();clearInterval(hostTimer);hostTimer=setInterval(hostTick,200)});
+  });
+  peer.on('error',e=>tx('lmsg','連線伺服器出錯：'+(e.type||e.message)+'，請取消再試一次'));
+});
+let scanning=false;
+const sc=document.createElement('canvas'),sx=sc.getContext('2d',{willReadFrequently:true});
+function scanLoop(){
+  if(!scanning)return;
+  if(V.readyState>=2&&V.videoWidth){
+    const w=480,h=Math.round(V.videoHeight/V.videoWidth*w);sc.width=w;sc.height=h;sx.drawImage(V,0,0,w,h);
+    const r=jsQR(sx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
+    if(r&&/^arcs-[a-z0-9]{6}$/.test(r.data)){scanning=false;joinRoom(r.data);return}
+  }
+  setTimeout(scanLoop,180);
+}
+function joinRoom(id){
+  tx('smsg','找到房間，連線中…');beep(880,.08,.1);
+  peer=new Peer();
+  peer.on('open',()=>{
+    const c=peer.connect(id,{reliable:true});setupConn(c);
+    c.on('open',()=>{show('game')});
+    setTimeout(()=>{if(!c.open){tx('smsg','連不上房主。確認兩支手機都有網路（同一個 Wi‑Fi 最穩），再掃一次');scanning=true;scanLoop()}},12000);
+  });
+  peer.on('error',e=>{tx('smsg','連線失敗：'+(e.type||e.message)+'，再掃一次');scanning=true;scanLoop()});
+}
+$('bJoin').addEventListener('click',async()=>{
+  try{await prepare()}catch(e){err(e.message||'鏡頭或模型載入失敗');return}
+  if(typeof Peer==='undefined'||typeof jsQR==='undefined'){err('連線元件沒載入，檢查網路');return}
+  isHost=false;practice=false;me='c';show('scan');tx('smsg','對準房主手機上的 QR code');scanning=true;scanLoop();
+});
+$('bPrac').addEventListener('click',async()=>{
+  try{await prepare()}catch(e){err(e.message||'鏡頭或模型載入失敗');return}
+  practice=true;isHost=true;me='h';
+  S={phase:'live',round:1,rem:0,score:{h:0,c:0},side:{h:'CT',c:'T'},p:{h:{...freshP('CT'),money:16000},c:freshP('T')},banner:null};
+  phaseEnd=Infinity;show('game');applyState(JSON.parse(JSON.stringify(S)));
+});
+function quit(){
+  clearInterval(hostTimer);scanning=false;try{conn?.close()}catch(e){}try{peer?.destroy()}catch(e){}
+  conn=null;peer=null;S=null;prevS=null;practice=false;closeShop();show('menu');
+}
+function showOver(){
+  const o=other(me),win=S.score[me]>S.score[o];
+  tx('ovT',win?'你贏了':'你輸了');tx('ovS',`${S.score[me]} : ${S.score[o]}`);
+  $('bRe').disabled=false;tx('bRe',isHost?'再來一場':'請房主再來一場');
+  show('over');
+}
+$('bRe').addEventListener('click',()=>{if(isHost){show('game');hostNewMatch()}else{send({t:'again'});$('bRe').disabled=true}});
+$('bQuit').addEventListener('click',quit);$('bQuit2').addEventListener('click',quit);
+$('bBack1').addEventListener('click',quit);$('bBack2').addEventListener('click',quit);
+// client: leave over-screen when host restarts
+setInterval(()=>{if(S&&S.phase!=='over'&&$('over').classList.contains('on'))show('game')},300);
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&stream&&!wake){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
+
+/* ======== main loop ======== */
+let last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,.1);last=now;
+  if(S){
+    detect(now);
+    spray*=Math.exp(-dt/.22);
+    if(reloadEnd&&now>=reloadEnd){const id=curW(),w=W[id],a=ammo[id];if(a){const n=Math.min(w.mag-a.mag,a.res);a.mag+=n;a.res-=n}reloadEnd=0;beep(500,.04,.08)}
+    if(trigger)tryFire(now,false);
+    V.style.transform=`scale(${Z()})`;
+    if($('shop').classList.contains('on')&&!practice)tx('shs',`你是 ${mySide()}　剩 ${fmt(Math.max(0,phaseEnd-now))}`);
+  }
+  draw(now);hud(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>彈螞蟻</title>
+<style>
+:root{--acc:#ffcf33;--ink:#fff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#1a1410;color:var(--ink);font:16px/1.5 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#v,#c{position:fixed;inset:0;width:100%;height:100%}
+#v{object-fit:cover;display:none}
+#hud{position:fixed;top:0;left:0;right:0;display:none;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;font-weight:800;font-size:22px;text-shadow:0 2px 8px #000c;pointer-events:none}
+#hud small{font-size:14px;font-weight:600;opacity:.85}
+#time{font-size:28px;color:var(--acc)}
+#hint{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:center;gap:8px;align-items:center;padding:10px 16px calc(env(safe-area-inset-bottom) + 14px);font-size:14px;text-shadow:0 1px 6px #000;pointer-events:none}
+#dot{width:10px;height:10px;border-radius:50%;background:#888;flex:none}
+.panel{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:rgba(20,14,9,.72)}
+.panel.on{display:flex}
+h1{margin:0;font-size:52px;line-height:1.05;color:var(--acc);letter-spacing:.04em}
+h2{margin:0;font-size:36px;line-height:1.1}
+.panel p{margin:0;max-width:30em;font-size:16px}
+.panel .s{font-size:13px;opacity:.8}
+.big{font-size:64px;font-weight:900;color:var(--acc);line-height:1}
+button{font:inherit;font-weight:800;font-size:18px;min-height:52px;min-width:220px;padding:0 26px;border-radius:999px;border:0;background:var(--acc);color:#1a1300;cursor:pointer}
+button.g{background:transparent;color:#fff;border:2px solid #fff8}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#st{min-height:1.5em;color:#ffd9a0;font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+
+<div id="hud"><div><span id="sc">0</span> <small>隻</small></div><div id="time">1:00</div><div><small>逃走</small> <span id="es">0</span></div></div>
+<div id="hint"><span id="dot"></span><span id="ht">把手伸進畫面，用指尖快速掃過螞蟻</span></div>
+
+<div class="panel on" id="menu">
+  <h1>彈螞蟻</h1>
+  <p>手機後鏡頭對著桌面、地板或牆面，螞蟻會從洞裡爬出來。另一隻手伸進畫面，用指尖把牠們彈走。</p>
+  <button id="bCam">用鏡頭玩</button>
+  <button class="g" id="bTouch">用觸控玩（不開鏡頭）</button>
+  <div id="st"></div>
+  <p class="s">手機離平面約 30–40 公分，整隻手要在畫面裡，光線充足辨識才準。一局 60 秒。</p>
+</div>
+
+<div class="panel" id="over">
+  <h2>時間到</h2>
+  <div class="big" id="fs">0</div>
+  <p id="fd"></p>
+  <button id="bAgain">再玩一次</button>
+  <button class="g" id="bMenu">回主選單</button>
+</div>
+
+<script type="module">
+{
+const $=i=>document.getElementById(i);
+const V=$('v'),C=$('c'),X=C.getContext('2d');
+let W=0,H=0,D=1,wood=null;
+const U=()=>Math.min(W,H)/380;
+
+function makeWood(){
+  wood=document.createElement('canvas');wood.width=W*D;wood.height=H*D;
+  const w=wood.getContext('2d');w.scale(D,D);
+  w.fillStyle='#b88a5c';w.fillRect(0,0,W,H);
+  for(let i=0;i<70;i++){
+    const y=Math.random()*H;w.strokeStyle=`rgba(${Math.random()<.5?'90,55,25':'215,170,120'},${.08+Math.random()*.18})`;
+    w.lineWidth=1+Math.random()*3;w.beginPath();w.moveTo(0,y);
+    for(let x=0;x<=W;x+=40)w.lineTo(x,y+Math.sin(x/120+i)*6);
+    w.stroke();
+  }
+}
+function resize(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;C.width=W*D;C.height=H*D;X.setTransform(D,0,0,D,0,0);makeWood()}
+addEventListener('resize',resize);resize();
+
+let ants=[],holes=[],flying=[],parts=[],pops=[];
+let state='menu',useCam=false,mirror=false,score=0,escaped=0,combo=0,lastHit=0,t0=0,tEnd=0,nextSpawn=0;
+const DUR=60000;
+let best=0;try{best=+localStorage.getItem('antflick-best')||0}catch(e){}
+
+/* ---------- sound ---------- */
+let ac=null;
+function initAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+function snd(c){if(!ac)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';
+  o.frequency.setValueAtTime(700+c*120,t);o.frequency.exponentialRampToValueAtTime(180,t+.13);
+  g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.16)}
+
+/* ---------- fingertips (touch + hand) ---------- */
+const tips=new Map();
+function updTip(id,x,y,t){
+  const p=tips.get(id);
+  if(!p){tips.set(id,{x,y,px:x,py:y,vx:0,vy:0,t,chk:t});return}
+  const dt=t-p.t;
+  if(dt<=0)return;
+  if(dt>200){Object.assign(p,{x,y,px:x,py:y,vx:0,vy:0,t,chk:t});return}
+  const vx=(x-p.x)/dt*1000,vy=(y-p.y)/dt*1000;
+  p.vx=p.vx*.35+vx*.65;p.vy=p.vy*.35+vy*.65;p.px=p.x;p.py=p.y;p.x=x;p.y=y;p.t=t;
+}
+C.addEventListener('pointerdown',e=>{
+  const t=performance.now();updTip('p'+e.pointerId,e.clientX,e.clientY,t);
+  for(let i=ants.length-1;i>=0;i--){const a=ants[i],dx=a.x-e.clientX,dy=a.y-e.clientY,d=Math.hypot(dx,dy);
+    if(d<a.L*.9+16*U()){flick(a,dx||1,dy||1,t,700*U());ants.splice(i,1)}}
+});
+C.addEventListener('pointermove',e=>updTip('p'+e.pointerId,e.clientX,e.clientY,performance.now()));
+for(const ev of['pointerup','pointercancel','pointerleave'])C.addEventListener(ev,e=>tips.delete('p'+e.pointerId));
+
+/* ---------- hand tracking ---------- */
+let hl=null,lastVT=-1,handsSeen=0,lastHandT=0;
+const VER='0.10.14';
+async function loadHands(){
+  const vision=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`);
+  const fs=await vision.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`);
+  const o=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},
+    runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5});
+  try{hl=await vision.HandLandmarker.createFromOptions(fs,o('GPU'))}catch(e){hl=await vision.HandLandmarker.createFromOptions(fs,o('CPU'))}
+}
+const TIPS=[4,8,12,16,20];
+function detect(now){
+  if(!hl||V.readyState<2||V.currentTime===lastVT)return;
+  lastVT=V.currentTime;
+  let r;try{r=hl.detectForVideo(V,now)}catch(e){return}
+  const vw=V.videoWidth,vh=V.videoHeight,s=Math.max(W/vw,H/vh),ox=(W-vw*s)/2,oy=(H-vh*s)/2;
+  handsSeen=r.landmarks.length;if(handsSeen)lastHandT=now;
+  r.landmarks.forEach((lm,hi)=>{
+    const side=r.handedness?.[hi]?.[0]?.categoryName||hi;
+    for(const k of TIPS){let x=lm[k].x*vw*s+ox;const y=lm[k].y*vh*s+oy;if(mirror)x=W-x;updTip(`h${side}_${k}`,x,y,now)}
+  });
+  for(const [id,p] of tips)if(id[0]==='h'&&now-p.t>150)tips.delete(id);
+}
+
+/* ---------- game objects ---------- */
+function spawnHole(now){
+  const s=U(),f=state==='play'?(now-t0)/DUR:.2;
+  const h={x:50*s+Math.random()*(W-100*s),y:110*s+Math.random()*(H-200*s),r:(14+Math.random()*6)*s,born:now,
+    queue:1+(Math.random()<f?1:0)+(Math.random()<f*.6?1:0),nextAt:now+450,die:0,crumbs:[]};
+  for(let i=0;i<9;i++){const a=Math.random()*7,d=h.r*(1.05+Math.random()*.6);h.crumbs.push([Math.cos(a)*d,Math.sin(a)*d*.75,(1+Math.random()*1.8)*s])}
+  holes.push(h);
+}
+function newAnt(h,now){
+  const s=U(),f=state==='play'?(now-t0)/DUR:.2;
+  ants.push({x:h.x,y:h.y,ang:Math.random()*7,L:(20+Math.random()*6)*s,sp:(45+55*f)*s*(.8+Math.random()*.4),
+    ph:Math.random()*7,turn:0,born:now,life:6000+Math.random()*4000,pause:0});
+}
+function flick(a,vx,vy,now,force){
+  const sp=Math.hypot(vx,vy)||1,s=U(),m=force||Math.min(Math.max(sp*.9,550*s),1800*s);
+  flying.push({x:a.x,y:a.y,ang:a.ang,L:a.L,vx:vx/sp*m,vy:vy/sp*m,vr:(Math.random()-.5)*28,t:now,ph:a.ph});
+  for(let i=0;i<10;i++){const q=Math.random()*7,v=(40+Math.random()*120)*s;parts.push({x:a.x,y:a.y,vx:Math.cos(q)*v,vy:Math.sin(q)*v,t:now,r:(1+Math.random()*2)*s})}
+  if(state!=='play'){snd(0);return}
+  combo=now-lastHit<1500?combo+1:1;lastHit=now;
+  const pts=combo>=3?2:1;score+=pts;
+  pops.push({x:a.x,y:a.y-a.L,t:now,txt:combo>=3?`連擊 ×${combo}  +${pts}`:'+1'});
+  snd(Math.min(combo,6));try{navigator.vibrate?.(12)}catch(e){}
+  $('sc').textContent=score;
+}
+function segDist(px,py,ax,ay,bx,by){
+  const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy;let t=l?((px-ax)*dx+(py-ay)*dy)/l:0;t=Math.max(0,Math.min(1,t));
+  return Math.hypot(px-(ax+dx*t),py-(ay+dy*t));
+}
+
+/* ---------- update ---------- */
+function update(dt,now){
+  const s=U();
+  // spawning
+  if(now>=nextSpawn&&ants.length<(state==='play'?14:5)){
+    spawnHole(now);
+    const f=state==='play'?(now-t0)/DUR:0;
+    nextSpawn=now+(state==='play'?1700-1100*f:2600)*(.7+Math.random()*.6);
+  }
+  for(let i=holes.length-1;i>=0;i--){const h=holes[i];
+    if(h.queue>0&&now>=h.nextAt){newAnt(h,now);h.queue--;h.nextAt=now+380}
+    if(!h.queue&&!h.die&&now>h.nextAt+900)h.die=now;
+    if(h.die&&now-h.die>700)holes.splice(i,1);
+  }
+  // flick detection
+  const thr=380*s;
+  for(const p of tips.values()){
+    if(p.chk===p.t)continue;p.chk=p.t;
+    if(Math.hypot(p.vx,p.vy)<thr)continue;
+    for(let i=ants.length-1;i>=0;i--){const a=ants[i];
+      if(now-a.born>250&&segDist(a.x,a.y,p.px,p.py,p.x,p.y)<a.L*.9+14*s){flick(a,p.vx,p.vy,now);ants.splice(i,1)}}
+  }
+  // ants
+  for(let i=ants.length-1;i>=0;i--){const a=ants[i],age=now-a.born;
+    let sp=a.sp,tgt=null,fx=0,fy=0;
+    for(const p of tips.values()){const dx=a.x-p.x,dy=a.y-p.y,d=Math.hypot(dx,dy)||1,R=a.L*4.5;if(d<R){fx+=dx/d*(1-d/R);fy+=dy/d*(1-d/R)}}
+    const leaving=age>a.life;
+    if(fx||fy){tgt=Math.atan2(fy,fx);sp*=2.3;a.pause=0}
+    else if(leaving){const m=Math.min(a.x,W-a.x,a.y,H-a.y);tgt=m===a.x?Math.PI:m===W-a.x?0:m===a.y?-Math.PI/2:Math.PI/2;sp*=1.4}
+    else{
+      if(now<a.pause)sp=0;else if(Math.random()<.25*dt)a.pause=now+250+Math.random()*700;
+      a.turn=Math.max(-2.6,Math.min(2.6,a.turn+(Math.random()-.5)*12*dt));a.ang+=a.turn*dt;
+      const m=55*s;if(a.x<m||a.x>W-m||a.y<m+50*s||a.y>H-m-30*s)tgt=Math.atan2(H/2-a.y,W/2-a.x);
+    }
+    if(tgt!==null){let d=tgt-a.ang;d=Math.atan2(Math.sin(d),Math.cos(d));a.ang+=d*Math.min(1,dt*7)}
+    a.x+=Math.cos(a.ang)*sp*dt;a.y+=Math.sin(a.ang)*sp*dt;a.ph+=sp*dt/(a.L*.11);
+    const o=a.L*1.5;
+    if(a.x<-o||a.x>W+o||a.y<-o||a.y>H+o){ants.splice(i,1);if(state==='play'){escaped++;combo=0;$('es').textContent=escaped}}
+  }
+  for(let i=flying.length-1;i>=0;i--){const f=flying[i];f.x+=f.vx*dt;f.y+=f.vy*dt;f.vx*=.985;f.vy*=.985;f.ang+=f.vr*dt;if(now-f.t>750)flying.splice(i,1)}
+  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.9;p.vy*=.9;if(now-p.t>500)parts.splice(i,1)}
+  for(let i=pops.length-1;i>=0;i--)if(now-pops[i].t>800)pops.splice(i,1);
+}
+
+/* ---------- drawing ---------- */
+function drawAnt(x,y,ang,L,ph,folded,alpha,scale,shadow){
+  X.save();X.translate(x,y);X.rotate(ang);X.scale(scale,scale);X.globalAlpha=alpha;
+  if(shadow){X.fillStyle='rgba(0,0,0,.28)';X.beginPath();X.ellipse(L*.05,L*.12,L*.6,L*.22,0,0,7);X.fill()}
+  X.strokeStyle='#1a0f08';X.lineCap='round';X.lineJoin='round';X.lineWidth=Math.max(1,L*.05);
+  const base=[Math.PI/2-.75,Math.PI/2,Math.PI/2+.75],bx=[L*.06,0,-L*.06];
+  for(let i=0;i<3;i++)for(const sd of[-1,1]){
+    const g=((i%2===0)===(sd<0))?0:Math.PI,sw=folded?0:Math.sin(ph+g)*.42,lift=folded?.6:1;
+    const th=sd*(base[i]*lift)+sw*sd*-1,l1=L*.26*lift,l2=L*.3*lift;
+    const kx=bx[i]+Math.cos(th)*l1,ky=Math.sin(th)*l1,th2=th+sd*(i===0?-.5:i===2?.5:.25);
+    X.beginPath();X.moveTo(bx[i],0);X.lineTo(kx,ky);X.lineTo(kx+Math.cos(th2)*l2,ky+Math.sin(th2)*l2);X.stroke();
+  }
+  const aw=folded?0:Math.sin(ph*.5)*.15;
+  X.lineWidth=Math.max(.8,L*.035);
+  for(const sd of[-1,1]){X.beginPath();X.moveTo(L*.34,sd*L*.04);X.lineTo(L*.48,sd*L*(.14+aw));X.lineTo(L*.62,sd*L*(.1+aw*1.5));X.stroke()}
+  X.fillStyle='#1d120b';
+  X.beginPath();X.ellipse(-L*.32,0,L*.25,L*.17,0,0,7);X.fill();
+  X.beginPath();X.ellipse(-L*.1,0,L*.05,L*.04,0,0,7);X.fill();
+  X.beginPath();X.ellipse(L*.05,0,L*.15,L*.075,0,0,7);X.fill();
+  X.beginPath();X.ellipse(L*.3,0,L*.11,L*.1,0,0,7);X.fill();
+  X.fillStyle='rgba(150,110,80,.45)';
+  X.beginPath();X.ellipse(-L*.36,-L*.06,L*.1,L*.045,-.2,0,7);X.fill();
+  X.beginPath();X.ellipse(L*.32,-L*.035,L*.04,L*.025,0,0,7);X.fill();
+  X.restore();
+}
+function drawHole(h,now){
+  const a=h.die?Math.max(0,1-(now-h.die)/700):Math.min(1,(now-h.born)/250);if(a<=0)return;
+  X.save();X.globalAlpha=a;
+  X.fillStyle='rgba(95,66,40,.9)';for(const [cx,cy,r] of h.crumbs){X.beginPath();X.arc(h.x+cx,h.y+cy,r,0,7);X.fill()}
+  const g=X.createRadialGradient(h.x,h.y,0,h.x,h.y,h.r);g.addColorStop(0,'rgba(8,5,2,.95)');g.addColorStop(.6,'rgba(25,15,8,.75)');g.addColorStop(1,'rgba(25,15,8,0)');
+  X.fillStyle=g;X.beginPath();X.ellipse(h.x,h.y,h.r,h.r*.75,0,0,7);X.fill();
+  X.restore();
+}
+function draw(now){
+  X.clearRect(0,0,W,H);
+  if(!useCam)X.drawImage(wood,0,0,W,H);
+  for(const h of holes)drawHole(h,now);
+  for(const a of ants){const k=Math.min(1,(now-a.born)/300);drawAnt(a.x,a.y,a.ang,a.L,a.ph,false,k,.5+.5*k,true)}
+  for(const p of parts){X.globalAlpha=1-(now-p.t)/500;X.fillStyle='#6b4a2e';X.beginPath();X.arc(p.x,p.y,p.r,0,7);X.fill()}
+  X.globalAlpha=1;
+  for(const f of flying){const k=(now-f.t)/750,lift=Math.sin(Math.min(k,1)*Math.PI);
+    X.fillStyle=`rgba(0,0,0,${.25*(1-k)})`;X.beginPath();X.ellipse(f.x+lift*f.L*.8,f.y+lift*f.L*1.4,f.L*.5,f.L*.18,0,0,7);X.fill();
+    drawAnt(f.x,f.y,f.ang,f.L,f.ph,true,Math.max(0,1-k*k),1+lift*.9,false)}
+  // fingertips
+  for(const [id,p] of tips){
+    const idx=id[0]==='p'||id.endsWith('_8');
+    X.strokeStyle=idx?'#ffcf33':'rgba(255,255,255,.7)';X.lineWidth=idx?3:2;
+    X.beginPath();X.arc(p.x,p.y,idx?14*U():7*U(),0,7);X.stroke();
+  }
+  X.textAlign='center';X.font=`800 ${Math.round(22*U())}px system-ui,sans-serif`;
+  for(const p of pops){const k=(now-p.t)/800;X.globalAlpha=1-k;X.fillStyle='#000';X.fillText(p.txt,p.x+1.5,p.y-k*40*U()+1.5);X.fillStyle='#ffcf33';X.fillText(p.txt,p.x,p.y-k*40*U())}
+  X.globalAlpha=1;
+}
+
+/* ---------- HUD + flow ---------- */
+function hud(now){
+  if(state!=='play')return;
+  const left=Math.max(0,tEnd-now),sec=Math.ceil(left/1000);
+  $('time').textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
+  if(useCam){
+    const ok=hl&&now-lastHandT<400;
+    $('dot').style.background=ok?'#5bd16a':hl?'#ff9a3c':'#888';
+    $('ht').textContent=!hl?'手部辨識沒載入，可以直接用觸控':ok?`看到 ${handsSeen} 隻手 — 指尖快速掃過螞蟻`:'看不到手 — 把整隻手伸進畫面';
+  }
+  if(left<=0)endGame();
+}
+function startGame(){
+  ants=[];holes=[];flying=[];parts=[];pops=[];tips.clear();
+  score=0;escaped=0;combo=0;$('sc').textContent=0;$('es').textContent=0;
+  t0=performance.now();tEnd=t0+DUR;nextSpawn=t0+600;state='play';
+  $('menu').classList.remove('on');$('over').classList.remove('on');
+  $('hud').style.display='flex';$('hint').style.display=useCam?'flex':'none';
+}
+function endGame(){
+  state='over';
+  if(score>best){best=score;try{localStorage.setItem('antflick-best',best)}catch(e){}}
+  $('fs').textContent=score;
+  $('fd').textContent=`彈走 ${score} 分，逃走 ${escaped} 隻　最佳紀錄 ${best}`;
+  $('hud').style.display='none';$('hint').style.display='none';$('over').classList.add('on');
+}
+async function startCam(){
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('nosecure');
+  const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  V.srcObject=s;V.style.display='block';await V.play();
+  mirror=s.getVideoTracks()[0].getSettings().facingMode==='user';
+  V.style.transform=mirror?'scaleX(-1)':'';
+}
+$('bCam').addEventListener('click',async()=>{
+  initAudio();const st=$('st');
+  if(!useCam){
+    st.textContent='開啟鏡頭中…';
+    try{await startCam();useCam=true}
+    catch(e){st.textContent=e.message==='nosecure'||!isSecureContext?'這裡不能開鏡頭：要用 https 網址在手機瀏覽器打開。':'鏡頭打不開（權限被拒或被擋）。可以先用觸控玩。';return}
+  }
+  if(!hl){
+    st.textContent='載入手部辨識模型中（第一次約 5–10 秒）…';
+    try{await loadHands()}catch(e){st.textContent='手部辨識載入失敗，鏡頭模式改用觸控操作。'}
+  }
+  st.textContent='';startGame();
+});
+$('bTouch').addEventListener('click',()=>{initAudio();startGame()});
+$('bAgain').addEventListener('click',startGame);
+$('bMenu').addEventListener('click',()=>{state='menu';$('over').classList.remove('on');$('menu').classList.add('on')});
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  detect(now);update(dt,now);draw(now);hud(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
